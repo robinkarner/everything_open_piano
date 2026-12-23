@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Everything Open Piano</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#11161c;--panel:#1a2129;--line:#2f3944;--text:#eef2f5;--muted:#a3b0bc;--r:#4db6e2;--l:#e79a4a;--wait:#f6d860;--ok:#57c785;--bad:#ef6a62}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.group{display:flex;align-items:center;gap:6px}
+.group>span,.group>label{color:var(--muted)}
+.push{margin-left:auto}
+button,select,input[type=text],.file{font:inherit;color:var(--text);background:#242d37;border:1px solid #3b4754;border-radius:6px;padding:6px 11px;height:34px}
+button,.file{cursor:pointer;display:inline-flex;align-items:center;white-space:nowrap}
+button:hover,.file:hover{background:#2f3a46}
+button:focus-visible,select:focus-visible,input:focus-visible,.file:focus-within{outline:2px solid var(--wait);outline-offset:1px}
+button.main{background:#1f7fa8;border-color:#1f7fa8;font-weight:600}button.main:hover{background:#2790bd}
+button.on{background:#3d3a22;border-color:var(--wait);color:var(--wait)}
+#url{flex:1;min-width:220px;user-select:text}
+#song{width:250px}
+#midi{display:flex;align-items:center;gap:6px;color:var(--muted)}#midi::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--bad)}#midi.ok::before{background:var(--ok)}#midi.ok{color:var(--text)}
+#msg{display:none;align-items:center;gap:12px;padding:8px 12px;background:#20303b;border-bottom:1px solid var(--line)}#msg.bad{background:#43241f}
+#tape{display:flex;align-items:center;gap:12px;padding:8px 12px;background:#20303b;border-bottom:1px solid var(--line)}#tape i{width:11px;height:11px;border-radius:50%;background:var(--muted)}#tape.live i{background:var(--bad)}#tapeName{width:240px;margin-left:auto;user-select:text}
+#msg progress{width:200px;accent-color:var(--r)}
+#time{height:26px;cursor:pointer;border-bottom:1px solid var(--line);flex:none}
+#stage{flex:1;min-height:0;position:relative}
+canvas{display:block;width:100%;height:100%}
+#hint{position:absolute;inset:0 0 30% 0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);font-size:17px;pointer-events:none;padding:20px}
+#pop{display:none;position:fixed;z-index:5;background:var(--panel);border:1px solid #4a5866;border-radius:8px;padding:12px;box-shadow:0 10px 30px #0009}
+#pop div{display:flex;gap:6px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <select id="song" aria-label="Song"></select>
+  <button id="del">Delete</button>
+  <input id="url" type="text" placeholder="Link to a piano recording" aria-label="Link" hidden>
+  <button id="imp" hidden>Get link</button>
+  <button id="rec" class="main" title="Records the sound of a browser tab while the song plays there">Record song</button>
+  <label class="file" title="MIDI or audio, drag and drop works too">Open file<input id="file" type="file" accept=".mid,.midi,.mp3,.wav,.m4a,.flac,.ogg,.opus,.webm,.mp4,.aac" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+  <span id="midi">Looking for a keyboard</span>
+</div>
+<div id="msg" role="status"><span id="msgText"></span><progress id="msgBar" max="100"></progress><button id="msgX">Close</button></div>
+<div id="tape" hidden><i></i><span id="tapeText" role="status"></span><input id="tapeName" type="text" placeholder="Song name" aria-label="Song name"><button id="tapeOk" class="main">Done</button><button id="tapeNo">Discard</button></div>
+<div class="bar">
+  <div class="group"><button id="play" class="main" title="Space">Start</button><button id="home" title="Home">To start</button></div>
+  <div class="group"><select id="mode" aria-label="Mode" title="M"><option value="wait">Waits for you</option><option value="demo">Plays for you</option></select></div>
+  <div class="group"><label for="hand">Practice</label><select id="hand"><option value="R">right hand</option><option value="L">left hand</option><option value="B">both hands</option></select></div>
+  <div class="group"><label for="speed">Tempo</label><input id="speed" type="range" min="25" max="120" step="5" value="60" style="width:100px"><span id="speedV" style="width:42px;color:var(--text)">60 %</span></div>
+  <div class="group"><span>Loop</span><button id="la" title="Key 1">from here</button><button id="lb" title="Key 2">to here</button><button id="lx" title="Key 0">off</button></div>
+  <div class="group"><label for="split">Hand split</label><select id="split"></select></div>
+  <div class="group"><label for="trans">Transpose</label><select id="trans"></select></div>
+  <div class="group"><label for="sound">Sound</label><select id="sound"><option value="soft">soft</option><option value="grand">grand piano</option><option value="off">off</option></select></div>
+  <button id="save" title="Save the notes as a MIDI file">Save MIDI</button>
+  <span id="clock" class="push" style="font-variant-numeric:tabular-nums;color:var(--muted)"></span>
+</div>
+<div id="time"><canvas id="tl"></canvas></div>
+<div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
+<div id="pop"><strong id="popT"></strong><div id="popF"></div><div><button id="popH"></button><button id="popX">Close</button></div></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LOW = 36, HIGH = 96, VIEW = 3.6;           // 61 keys C2 to C7, visible seconds
+const NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const black = m => [1,3,6,8,10].includes(m % 12);
+const name = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+const S = {song:null, playing:false, wait:true, hand:"R", speed:.6, t:0, a:null, b:null, sound:"soft",
+  done:new Set(), auto:new Set(), waiting:[], down:new Map(), wrong:new Map(), pedal:false, edit:null};
+window.OpenPiano = S;                              // for tests and the curious
+
+// ---------- Sound: real grand piano samples, notes in between are resampled
+let ac = null, master = null; const buffers = new Map(), live = new Map();
+const SAMPLES = []; for (let o = 0; o <= 8; o++) for (const [n, s] of [["C",0],["Ds",3],["Fs",6],["A",9]]) { const m = 12*(o+1)+s; if (m >= 21 && m <= 108) SAMPLES.push([m, n + o]); }
+function audio() {
+  if (!ac) {
+    ac = new AudioContext({latencyHint: "interactive"});
+    master = ac.createDynamicsCompressor(); master.threshold.value = -14; master.ratio.value = 4; master.connect(ac.destination);
+    for (const [m, f] of SAMPLES) fetch(`/static/sound/${f}.mp3`).then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).then(buf => {
+      const d = buf.getChannelData(0); let i = 0; while (i < d.length && Math.abs(d[i]) < .004) i++;
+      buffers.set(m, {buf, skip: Math.max(0, i / buf.sampleRate - .002)});
+    }).catch(() => {});
+  }
+  if (ac.state === "suspended") ac.resume();
+}
+function voice(p, vel) {
+  if (S.sound === "off" || !ac || ac.state !== "running" || !buffers.size) return null;
+  let k = null; for (const m of buffers.keys()) if (k === null || Math.abs(m - p) < Math.abs(k - p)) k = m;
+  const {buf, skip} = buffers.get(k), src = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
+  src.buffer = buf; src.playbackRate.value = 2 ** ((p - k) / 12);
+  f.type = "lowpass"; f.frequency.value = S.sound === "soft" ? 500 + vel * 14 : 2500 + vel * 100;
+  g.gain.value = (vel / 127) ** 1.4 * (S.sound === "soft" ? 1.5 : .9);
+  src.connect(f).connect(g).connect(master); src.start(0, skip);
+  return {src, g};
+}
+function release(v, at) { v.g.gain.setTargetAtTime(0, at, .09); v.src.stop(at + .8); }
+function soundOn(p, vel) { const o = live.get(p); if (o) release(o, ac.currentTime); live.delete(p); const v = voice(p, vel); if (v) live.set(p, v); }
+function soundOff(p) { const v = live.get(p); if (v) { release(v, ac.currentTime); live.delete(p); } }
+function soundAuto(n) {
+  const v = voice(n.pitch, n.velocity); if (!v) return;
+  let end = n.end; for (const q of S.song.pedals) if (q.start <= n.end && n.end < q.end) { end = q.end; break; }
+  release(v, ac.currentTime + Math.min(8, (end - n.start) / S.speed));
+}
+addEventListener("pointerdown", audio); addEventListener("keydown", audio);
+
+// ---------- Keyboard
+async function midi() {
+  const el = $("midi"), say = (t, ok) => { el.textContent = t; el.classList.toggle("ok", !!ok); };
+  if (!isSecureContext) return say("MIDI only works over https or directly on the PC");
+  if (!navigator.requestMIDIAccess) return say("This browser has no MIDI. Please use Chrome or Edge");
+  let acc; try { acc = await navigator.requestMIDIAccess(); } catch { return say("MIDI is blocked. Allow it next to the address, then reload"); }
+  const bind = () => {
+    const all = [...acc.inputs.values()].filter(i => i.state !== "disconnected");
+    for (const i of all) i.onmidimessage = null;
+    // Many controllers have a second port for DAW buttons. Its messages would look like played notes.
+    const keys = all.filter(i => !/MIDIIN\d|\bDAW\b|\bMCU\b|\bHUI\b|Port 2/i.test(i.name || ""));
+    const use = keys.length ? keys : all;
+    for (const i of use) i.onmidimessage = onMidi;
+    use.length ? say(use[0].name + (use.length > 1 ? ` and ${use.length - 1} more` : ""), true) : say("No keyboard found");
+  };
+  bind(); acc.onstatechange = bind;
+}
+function onMidi(e) {
+  const [st, a, b] = e.data, cmd = st & 0xf0;
+  if (st >= 0xf0 || (st & 15) === 9) return;      // system messages and pads
+  if (cmd === 0x90 && b > 0) press(a, b);
+  else if (cmd === 0x80 || cmd === 0x90) lift(a);
+  else if (cmd === 0xb0 && a === 64) { S.pedal = b >= 64; if (!S.pedal) for (const p of [...live.keys()]) if (!S.down.has(p)) soundOff(p); }
+}
+const mine = n => S.hand === "B" || n.hand === S.hand;
+function press(p, vel) {
+  S.down.set(p, true); soundOn(p, vel);
+  if (!S.song || !S.wait || !S.playing) return;
+  const early = .25 * S.speed;                    // a quarter of a second early still counts
+  const n = S.song.notes.find(n => n.pitch === p && mine(n) && !S.done.has(n.id) && n.start >= S.t - .2 && n.start <= S.t + early);
+  if (n) S.done.add(n.id); else if (S.waiting.length) S.wrong.set(p, performance.now() + 350);
+}
+function lift(p) { S.down.delete(p); if (!S.pedal) soundOff(p); }
+
+// ---------- Playback
+function step(dt) {
+  S.waiting = []; if (!S.song || !S.playing) return;
+  let next = S.t + dt * S.speed; const N = S.song.notes;
+  if (S.wait) {
+    const first = N.find(n => mine(n) && !S.done.has(n.id) && n.start >= S.t - .2);
+    if (first && first.start <= next && (S.b === null || first.start < S.b)) {
+      S.waiting = N.filter(n => n.start === first.start && mine(n) && !S.done.has(n.id)); next = Math.max(S.t, first.start);
+    }
+  }
+  for (const n of N) {                            // the program plays what you are not practicing
+    if (n.start > next || (S.waiting.length && n.start >= S.waiting[0].start)) break;
+    if (n.start < S.t - .2 || S.auto.has(n.id)) continue;
+    if (!S.wait || !mine(n)) { S.auto.add(n.id); soundAuto(n); }
+  }
+  S.t = next;
+  if (S.a !== null && S.b !== null && S.t >= S.b) seek(S.a);
+  else if (S.t >= S.song.duration) { S.playing = false; ui(); }
+}
+function seek(t) {
+  S.t = Math.max(0, Math.min(t, S.song ? S.song.duration : 0)); S.done.clear(); S.auto.clear();
+  if (S.song) for (const n of S.song.notes) if (n.start < S.t - .02) { S.done.add(n.id); S.auto.add(n.id); }
+}
+function toggle() { if (!S.song) return; if (!S.playing && S.t >= S.song.duration - .05) seek(S.a ?? 0); S.playing = !S.playing; closePop(); ui(); }
+function loopA() { S.a = S.t; if (S.b !== null && S.b <= S.a + .2) S.b = null; ui(); }
+function loopB() { if (S.a === null) S.a = 0; if (S.t > S.a + .2) S.b = S.t; ui(); }
+function loopX() { S.a = S.b = null; ui(); }
+function ui() {
+  $("play").textContent = S.playing ? "Pause" : "Start"; $("mode").value = S.wait ? "wait" : "demo";
+  $("la").classList.toggle("on", S.a !== null); $("lb").classList.toggle("on", S.b !== null);
+  $("hint").textContent = S.song ? "" : "No song yet. Record one from a browser tab or drop an audio or MIDI file here.";
+}
+
+// ---------- Drawing
+const cv = $("cv"), g = cv.getContext("2d"), tl = $("tl"), tg = tl.getContext("2d"); let keys = {}, W = 0, H = 0, rects = [], last = performance.now();
+function resize() {
+  const d = devicePixelRatio || 1; W = $("stage").clientWidth; H = $("stage").clientHeight;
+  cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+  tl.width = $("time").clientWidth * d; tl.height = 25 * d; tg.setTransform(d, 0, 0, d, 0, 0);
+  const w = W / 36; let i = 0; keys = {};
+  for (let m = LOW; m <= HIGH; m++) keys[m] = black(m) ? {x: i * w - w * .3, w: w * .6} : {x: i++ * w, w};
+}
+new ResizeObserver(resize).observe($("stage"));
+function label(n, x, y, r) {
+  g.fillStyle = n.locked ? "#f6d860" : "#fff"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  g.fillStyle = "#11161c"; g.font = `700 ${Math.round(r * 1.45)}px "Segoe UI",system-ui`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(n.finger, x, y + 1);
+}
+function draw(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; step(dt);
+  const kb = Math.min(170, Math.max(110, H * .26)), R = H - kb, px = R / VIEW; g.clearRect(0, 0, W, H);
+  for (let m = LOW; m <= HIGH; m++) if (black(m)) { g.fillStyle = "#0c1015"; g.fillRect(keys[m].x, 0, keys[m].w, R); }
+  else if (m % 12 === 0 || m % 12 === 5) { g.fillStyle = m % 12 ? "#1c242d" : "#33404c"; g.fillRect(keys[m].x, 0, 1, R); }
+  rects = []; const wait = new Set(S.waiting.map(n => n.id)), wp = new Map(S.waiting.map(n => [n.pitch, n]));
+  if (S.song) {
+    if (S.a !== null) for (const [t, on] of [[S.a, 1], [S.b, S.b !== null]]) if (on) { const y = R - (t - S.t) * px; if (y > 0 && y < R) { g.fillStyle = "#f6d860"; g.fillRect(0, y, W, 1.5); } }
+    const vis = S.song.notes.filter(n => n.end > S.t && n.start < S.t + VIEW).sort((a, b) => black(a.pitch) - black(b.pitch));
+    for (const n of vis) {
+      const k = keys[n.pitch]; if (!k) continue; const y1 = R - (n.start - S.t) * px, h = Math.max(20, (n.end - n.start) * px - 2), y = y1 - h, x = k.x + 1.5, w = k.w - 3;
+      g.globalAlpha = mine(n) ? 1 : .4; g.fillStyle = S.done.has(n.id) && S.wait ? "#57c785" : wait.has(n.id) ? "#f6d860" : n.hand === "R" ? (black(n.pitch) ? "#2f8fb8" : "#4db6e2") : (black(n.pitch) ? "#bd7628" : "#e79a4a");
+      g.beginPath(); g.roundRect(x, y, w, h, 5); g.fill();
+      if (n.finger) { const r = Math.min(10, w * .46), cy = Math.min(R, y1) - r - 3; if (cy > y - r) label(n, x + w / 2, cy, r); }
+      g.globalAlpha = 1; rects.push({n, x: k.x, y, w: k.w, h});
+    }
+  }
+  g.fillStyle = S.waiting.length ? "#f6d860" : "#55636f"; g.fillRect(0, R - 2, W, 2);
+  for (const blk of [false, true]) for (let m = LOW; m <= HIGH; m++) if (black(m) === blk) {
+    const k = keys[m], h = blk ? kb * .62 : kb, n = wp.get(m); let c = blk ? "#161b21" : "#f3f1ec";
+    if (n) c = n.hand === "R" ? "#4db6e2" : "#e79a4a"; if (S.down.has(m)) c = "#57c785"; if ((S.wrong.get(m) || 0) > now) c = "#ef6a62";
+    g.fillStyle = c; g.beginPath(); g.roundRect(k.x + .5, R, k.w - 1, h, [0, 0, 4, 4]); g.fill(); if (blk) { g.strokeStyle = "#000"; g.stroke(); }
+    if (!blk && !n) { g.fillStyle = "#6b747c"; g.font = `${m % 12 ? 400 : 700} 11px "Segoe UI",system-ui`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillText(m % 12 ? NAMES[m % 12] : name(m), k.x + k.w / 2, R + h - 8); }
+    if (n) label(n, k.x + k.w / 2, R + h - 16, Math.min(11, k.w * .46));
+  }
+  timeline(); requestAnimationFrame(draw);
+}
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function timeline() {
+  const w = $("time").clientWidth; tg.clearRect(0, 0, w, 26); if (!S.song) { $("clock").textContent = ""; return; }
+  const d = S.song.duration; for (const n of S.song.notes) { tg.fillStyle = n.hand === "R" ? "#4db6e299" : "#e79a4a99"; tg.fillRect(n.start / d * w, n.hand === "R" ? 3 : 14, 1.5, 9); }
+  if (S.a !== null) { tg.fillStyle = "#f6d86044"; tg.fillRect(S.a / d * w, 0, ((S.b ?? d) - S.a) / d * w, 26); }
+  tg.fillStyle = "#fff"; tg.fillRect(S.t / d * w - 1, 0, 2, 26); $("clock").textContent = `${fmt(S.t)} / ${fmt(d)}`;
+}
+
+// ---------- Server
+async function api(path, opt) {
+  const r = await fetch(path, opt), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(typeof j.detail === "string" ? j.detail : "The server rejected the request."); return j;
+}
+const post = (path, body) => api(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+function msg(text, {bad = false, pct = null} = {}) { $("msg").style.display = text ? "flex" : "none"; $("msg").classList.toggle("bad", bad); $("msgText").textContent = text; $("msgBar").style.display = pct === null ? "none" : ""; $("msgBar").value = pct ?? 0; $("msgX").style.display = pct === null ? "" : "none"; }
+const guard = f => async (...a) => { try { await f(...a); } catch (e) { msg(e.message === "Failed to fetch" ? "The server does not respond. Is the Everything Open Piano window still open?" : e.message, {bad: true}); } };
+function show(song) { S.song = song; $("split").value = song.options.split ?? ""; $("trans").value = song.options.transpose; ui(); }
+async function list(id) {
+  const L = await api("/api/songs"), sel = $("song"); sel.replaceChildren(...(L.length ? L.map(s => new Option(s.title, s.id)) : [new Option("No song", "")]));
+  const pick = id || (L[0] && L[0].id); if (pick) { sel.value = pick; await open(pick); } else { S.song = null; ui(); }
+}
+async function open(id) { S.playing = false; loopX(); show(await api(`/api/songs/${id}`)); seek(0); msg(!S.song.moved ? "" : `${S.song.moved} notes were outside the 61 keys and were moved by octaves.`); }
+async function follow({job_id}) {
+  for (;;) {
+    const j = await api(`/api/jobs/${job_id}`);
+    if (j.status === "error") throw Error(j.step);
+    if (j.status === "done") { msg(""); await list(j.song_id); return; }
+    msg(j.step, {pct: j.progress}); await new Promise(r => setTimeout(r, 600));
+  }
+}
+const busy = f => guard(async (...a) => { $("imp").disabled = $("file").disabled = true; try { await f(...a); } finally { $("imp").disabled = $("file").disabled = false; } });
+$("imp").onclick = busy(async () => { const u = $("url").value.trim(); if (!u) throw Error("Please paste a link first."); msg("Starting ...", {pct: 2}); await follow(await post("/api/import/link", {url: u})); $("url").value = ""; });
+const upload = busy(async (f, title = "") => { if (!f) return; const d = new FormData(); d.append("file", f); d.append("title", title); msg("Uploading ...", {pct: 2}); await follow(await api("/api/import/file", {method: "POST", body: d})); });
+$("file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; upload(f); };
+addEventListener("dragover", e => e.preventDefault()); addEventListener("drop", e => { e.preventDefault(); upload(e.dataTransfer.files[0]); });
+api("/api/status").then(j => { $("url").hidden = $("imp").hidden = !j.links; }).catch(() => {});
+// ---------- Record the sound of a browser tab. The song simply plays, nothing is downloaded.
+const TAPE_MAX = 14.5 * 60, TAPE_QUIET = 5;       // seconds: upper limit, and the silence that ends a recording
+let tape = null;
+async function record() {
+  if (tape) return; audio(); S.playing = false; ui();
+  msg("Choose the tab with the song and leave “Also share tab audio” switched on.");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({video: {displaySurface: "browser"}, selfBrowserSurface: "exclude", systemAudio: "include",
+      audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, suppressLocalAudioPlayback: false}});
+  } catch (e) { if (e.name === "NotAllowedError") return msg(""); throw Error("This browser cannot record a tab. Please use Chrome or Edge."); }
+  const [track] = stream.getAudioTracks(), end = () => stream.getTracks().forEach(t => t.stop());
+  if (!track) { end(); throw Error("No sound arrived. Please choose a tab and switch on “Also share tab audio”."); }
+  const only = new MediaStream([track]), ear = ac.createAnalyser(), src = ac.createMediaStreamSource(only), buf = new Float32Array(ear.fftSize = 32768);
+  src.connect(ear);
+  const rec = new MediaRecorder(only, {mimeType: "audio/webm;codecs=opus", audioBitsPerSecond: 192000}), parts = [];
+  tape = {rec, keep: true, heard: false, quiet: 0, sec: 0};
+  rec.ondataavailable = e => {                    // once per second, even when this tab is in the background
+    if (e.data.size) parts.push(e.data);
+    ear.getFloatTimeDomainData(buf); const loud = Math.sqrt(buf.reduce((s, x) => s + x * x, 0) / buf.length) > .0012;
+    if (loud) tape.heard = true; tape.quiet = loud ? 0 : tape.quiet + 1; if (tape.heard) tape.sec++;
+    tapeUi(); if (rec.state === "recording" && ((tape.heard && tape.quiet >= TAPE_QUIET) || tape.sec >= TAPE_MAX)) rec.stop();
+  };
+  rec.onstop = () => {
+    end(); src.disconnect(); const {keep, heard} = tape; tape = null; tapeUi(); if (!keep) return;
+    if (!heard) return msg("There was no sound in that tab.", {bad: true});
+    const name = $("tapeName").value.trim() || "Recording " + new Date().toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+    upload(new File(parts, "recording.webm", {type: "audio/webm"}), name); $("tapeName").value = "";
+  };
+  track.onended = () => { if (rec.state === "recording") rec.stop(); };
+  msg(""); rec.start(1000); tapeUi();
+}
+function tapeUi() {
+  $("tape").hidden = !tape; $("rec").disabled = !!tape; if (!tape) return; $("tape").classList.toggle("live", tape.heard);
+  $("tapeText").textContent = tape.heard ? `Recording: ${fmt(tape.sec)}. Stops by itself when the song is over.` : "Ready. Now start the song in the other tab.";
+}
+$("rec").onclick = guard(record);
+$("tapeOk").onclick = () => tape && tape.rec.stop(); $("tapeNo").onclick = () => { if (tape) { tape.keep = false; tape.rec.stop(); } };
+
+$("song").onchange = guard(e => open(e.target.value));
+$("del").onclick = guard(async () => { if (!S.song || !confirm(`Delete “${S.song.title}”?`)) return; await api(`/api/songs/${S.song.id}`, {method: "DELETE"}); await list(); });
+$("save").onclick = () => { if (S.song) location.href = `/api/songs/${S.song.id}/midi`; };
+$("msgX").onclick = () => msg("");
+const options = guard(async () => { if (!S.song) return; S.playing = false; const t = S.t; show(await post(`/api/songs/${S.song.id}/options`, {split: $("split").value ? +$("split").value : null, transpose: +$("trans").value})); seek(t); });
+$("split").replaceChildren(new Option("automatic", ""), ...[48,50,52,53,55,57,59,60,62,64,65,67].map(m => new Option(`right from ${name(m)}`, m)));
+$("trans").replaceChildren(...Array.from({length: 13}, (_, i) => i - 6).map(i => new Option(i ? `${i > 0 ? "+" : "−"}${Math.abs(i)}` : "Original", i))); $("trans").value = 0;
+$("split").onchange = $("trans").onchange = options;
+$("play").onclick = toggle; $("home").onclick = () => seek(S.a ?? 0);
+$("mode").onchange = e => { S.wait = e.target.value === "wait"; seek(S.t); };
+$("hand").onchange = e => { S.hand = e.target.value; seek(S.t); };
+$("speed").oninput = e => { S.speed = e.target.value / 100; $("speedV").textContent = e.target.value + " %"; };
+$("sound").onchange = e => { S.sound = e.target.value; };
+$("la").onclick = loopA; $("lb").onclick = loopB; $("lx").onclick = loopX;
+$("time").onclick = e => { if (S.song) seek((e.offsetX / $("time").clientWidth) * S.song.duration); };
+cv.addEventListener("wheel", e => { if (!S.song) return; e.preventDefault(); seek(S.t + (e.deltaY > 0 ? -.4 : .4)); }, {passive: false});
+for (const s of document.querySelectorAll("select,input[type=range],button")) s.addEventListener("change", () => s.blur());
+
+// ---------- Keep the screen on: playing only the MIDI keyboard counts as idle for Windows
+let awake = null;
+async function stayAwake() {
+  if (S.playing && !awake && document.visibilityState === "visible" && navigator.wakeLock)
+    try { awake = await navigator.wakeLock.request("screen"); awake.addEventListener("release", () => { awake = null; }); } catch {}
+  else if (!S.playing && awake) awake.release();
+}
+document.addEventListener("visibilitychange", stayAwake); setInterval(stayAwake, 3000);
+
+// ---------- Correcting fingers and hands
+function closePop() { $("pop").style.display = "none"; }
+$("popX").onclick = closePop;
+const edit = guard(async body => { const t = S.t; show(await post(`/api/songs/${S.song.id}/note`, {note_id: S.edit.id, ...body})); seek(t); closePop(); });
+cv.onclick = e => {
+  const hit = rects.filter(r => e.offsetX >= r.x && e.offsetX <= r.x + r.w && e.offsetY >= r.y && e.offsetY <= r.y + r.h).pop(); if (!hit) return closePop();
+  S.playing = false; ui(); const n = S.edit = hit.n; $("popT").textContent = `${name(n.pitch)}, ${n.hand === "R" ? "right" : "left"} hand, finger ${n.finger}`;
+  $("popF").replaceChildren(...[1,2,3,4,5].map(f => { const b = document.createElement("button"); b.textContent = f; b.className = f === n.finger ? "on" : ""; b.onclick = () => edit({finger: f}); return b; }));
+  $("popH").textContent = n.hand === "R" ? "Belongs to the left hand" : "Belongs to the right hand"; $("popH").onclick = () => edit({hand: n.hand === "R" ? "L" : "R"});
+  const p = $("pop"); p.style.display = "block"; p.style.left = Math.min(innerWidth - p.offsetWidth - 10, e.clientX + 12) + "px"; p.style.top = Math.min(innerHeight - p.offsetHeight - 10, e.clientY + 12) + "px";
+};
+
+// ---------- PC keyboard (by key position, so it fits every layout)
+const PC = {KeyA:60,KeyW:61,KeyS:62,KeyE:63,KeyD:64,KeyF:65,KeyT:66,KeyG:67,KeyY:68,KeyH:69,KeyU:70,KeyJ:71,KeyK:72};
+const CMD = {Space: toggle, Home: () => seek(S.a ?? 0), Digit1: loopA, Digit2: loopB, Digit0: loopX, KeyM: () => { S.wait = !S.wait; seek(S.t); ui(); }};
+addEventListener("keydown", e => {
+  if (e.target.matches("input[type=text],select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (CMD[e.code]) { e.preventDefault(); if (!e.repeat) CMD[e.code](); } else if (PC[e.code] && !e.repeat) press(PC[e.code], 80);
+});
+addEventListener("keyup", e => { if (CMD[e.code]) e.preventDefault(); if (PC[e.code]) lift(PC[e.code]); });
+addEventListener("blur", () => { for (const p of [...S.down.keys()]) lift(p); });
+resize(); ui(); midi(); guard(list)(); requestAnimationFrame(draw);
+</script>
+</body>
+</html>
