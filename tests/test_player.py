@@ -140,8 +140,8 @@ def player_tests(page):
                 check("a perfect run gets 100%", False, page.inner_text("#doneP"))
             page.click("#doneX")
     page.click("#back")
-    page.wait_for_selector("#gMine .best")
-    check("progress is remembered", "Best 100%" in page.inner_text("#gMine"))
+    page.wait_for_function("$('cont').textContent.includes('Best 100%')")
+    check("progress is remembered", True)
     page.go_back()
     page.wait_for_function("OpenPiano.screen === 'play'")
     check("the back button of the browser works", page.is_visible("#play"))
@@ -238,7 +238,7 @@ def extras_tests(page, data: Path):
     check("sheet follows a transposed song", ev("OpenPiano.song.notes.every(n => document.querySelector('#n' + n.id))"))
 
 
-def menu_tests(page, data: Path):
+def menu_tests(page, data: Path, errors: list):
     """Introduction, menu, files, error messages, keyboards of all sizes, and the explanations in the sheet."""
     ev = page.evaluate
     ev("localStorage.clear()")
@@ -281,6 +281,24 @@ def menu_tests(page, data: Path):
     page.click('#side [data-p="learn"]')
     page.wait_for_function("document.querySelectorAll('#lessons .pap > svg').length === 10")
     check("ten lessons with sheet music", True)
+    page.click('#side [data-p="home"]')
+    said = {}
+    for state, fake in (("blocked", "async () => { throw new DOMException('no', 'NotAllowedError'); }"), ("none", "async () => ({inputs: new Map(), onstatechange: null})"),
+                        ("busy", "async () => ({inputs: new Map([[0, {name: 'Piano', state: 'connected', open: async () => { throw new DOMException('busy', 'InvalidAccessError'); }}]]), onstatechange: null})")):
+        ev("async f => { window.real ??= navigator.requestMIDIAccess; navigator.requestMIDIAccess = eval(f); bindMidi = null; await midi(); await new Promise(r => setTimeout(r, 50)); }", fake)
+        page.click("#in")
+        said[state] = ev("S.link") + ": " + page.inner_text("#lT") + (", again" if page.is_visible("#lB") else "")
+        page.click("#in")
+    ev("navigator.requestMIDIAccess = real; bindMidi = null; midi()")
+    page.wait_for_function("S.link === 'ok'")
+    check("the player explains why a keyboard does not work", all(v.startswith(k) for k, v in said.items()) and "again" in said["blocked"] and page.is_hidden("#link2"), said)
+    fresh = ev("Promise.all([...document.querySelectorAll('script[src]')].map(s => fetch(s.src).then(r => s.src.includes('?v=') && r.headers.get('Cache-Control'))))")
+    check("no old scripts after an update", fresh == ["no-cache"] * 3, fresh)
+    ev("setTimeout(() => { throw Error('test mistake'); })")
+    page.wait_for_selector("#msgC:not([hidden])")
+    check("mistakes in the program are shown", "test mistake" in page.inner_text("#msgText"))
+    errors.clear()
+    page.click("#msgX")
     page.click('#side [data-p="find"]')
     check("sources for free music", page.locator("#sFind a").count() == 4 and page.is_visible("#sFind"))
 
@@ -413,7 +431,7 @@ def main():
                 if part in (None, "extras"):
                     extras_tests(page, data)
                 if part in (None, "menu"):
-                    menu_tests(page, data)
+                    menu_tests(page, data, errors)
                 if part in (None, "mic"):
                     mic_tests(page)
             if tab:

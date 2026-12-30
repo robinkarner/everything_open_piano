@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -85,6 +85,15 @@ def public(song: dict) -> dict:
     return {k: v for k, v in song.items() if k not in ("raw", "locks")}
 
 
+def stamp() -> str:
+    """Changes with every update of the program."""
+    files = [*p.BASE_DIR.glob("*.py"), *(p.BASE_DIR / "static").glob("*.*")]
+    return format(max(f.stat().st_mtime_ns for f in files), "x")
+
+
+STAMP = stamp()
+
+
 def start_job(keep: bool = False, **kw) -> dict:
     job = JOBS[uuid.uuid4().hex[:10]] = {"status": "running", "step": "Starting ...", "progress": 3}
     job_id = next(k for k, v in JOBS.items() if v is job)
@@ -117,12 +126,13 @@ def start_job(keep: bool = False, **kw) -> dict:
 @app.get("/api/status")
 def status():
     """Tells the player whether there is a private source for links."""
-    return {"links": (p.BASE_DIR / "local_source.py").exists()}
+    return {"links": (p.BASE_DIR / "local_source.py").exists(), "outdated": stamp() != STAMP}
 
 
 @app.get("/")
 def index():
-    return FileResponse(p.BASE_DIR / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+    html = (p.BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace('.js"></script>', f'.js?v={stamp()}"></script>'), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/songs")
@@ -326,7 +336,16 @@ def options(song_id: str, req: Options):
     return public(p.build(s))
 
 
-app.mount("/static", StaticFiles(directory=str(p.BASE_DIR / "static")), name="static")
+class Static(StaticFiles):
+    """The browser asks each time whether a file has changed. Otherwise it mixes old scripts with a new page after an update."""
+
+    def file_response(self, *args, **kw):
+        r = super().file_response(*args, **kw)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/static", Static(directory=str(p.BASE_DIR / "static")), name="static")
 
 
 def open_browser():
