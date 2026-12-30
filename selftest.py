@@ -41,5 +41,19 @@ except Exception as exc:
     bad.append("finger numbers")
     print(f"ERROR   Finger numbers: {type(exc).__name__}: {exc}")
 
+try:
+    import score
+    song = p.load(next(p.SONGS_DIR.glob("demo_*/song.json")).parent.name)
+    if "meter" not in song:
+        song = p.build(song)
+    svg = "".join(score.to_svg(song))
+    missing = sum(f'"n{n["id"]}"' not in svg for n in song["notes"])
+    if missing:
+        raise RuntimeError(f"{missing} notes are missing")
+    print("OK      Sheet music")
+except Exception as exc:
+    bad.append("sheet music")
+    print(f"ERROR   Sheet music: {type(exc).__name__}: {exc}")
+
 print("\nALL READY." if not bad else "\nNOT READY YET: " + ", ".join(bad))
 sys.exit(1 if bad else 0)
