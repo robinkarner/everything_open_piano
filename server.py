@@ -3,6 +3,7 @@
 Listens on 127.0.0.1 only. It has no login, so never expose it to the internet.
 """
 import functools
+import json
 import os
 import shutil
 import socket
@@ -11,6 +12,7 @@ import sys
 import threading
 import time
 import uuid
+import urllib.request
 import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -126,7 +128,7 @@ def start_job(keep: bool = False, **kw) -> dict:
 @app.get("/api/status")
 def status():
     """Tells the player whether there is a private source for links."""
-    return {"links": (p.BASE_DIR / "local_source.py").exists(), "outdated": stamp() != STAMP}
+    return {"app": "everything-open-piano", "links": (p.BASE_DIR / "local_source.py").exists(), "outdated": stamp() != STAMP}
 
 
 @app.get("/")
@@ -353,14 +355,26 @@ def open_browser():
     webbrowser.open(f"http://127.0.0.1:{PORT}")
 
 
-def already_running() -> bool:
+def who_is_there(port: int) -> str:
+    """'free', 'us', or 'other' when a different program uses the port."""
     with socket.socket() as s:
         s.settimeout(1)
-        return s.connect_ex(("127.0.0.1", PORT)) == 0
+        if s.connect_ex(("127.0.0.1", port)):
+            return "free"
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=3) as r:
+            return "us" if "links" in json.loads(r.read(2000)) else "other"
+    except (OSError, ValueError, TypeError):
+        return "other"
 
 
 if __name__ == "__main__":
-    if already_running():
+    there = who_is_there(PORT)
+    while there == "other":
+        print(f"  Port {PORT} is used by another program, trying the next one.")
+        PORT += 1
+        there = who_is_there(PORT)
+    if there == "us":
         print(f"\n  Port {PORT} is already in use. Everything Open Piano is probably open in another window.")
         print(f"  Address: http://127.0.0.1:{PORT}\n")
         if "--no-browser" not in sys.argv:
