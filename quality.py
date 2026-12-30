@@ -2,6 +2,7 @@
 
 The number says how much of the sound the found notes explain. It is not a hit rate: the notes are often better than it suggests.
 The measures were calibrated with tools/check_quality.py: piano pieces with known notes, mixed with noise, drums, strings and voices.
+Twelve real solo recordings (Chopin preludes, Musopen, CC0) explain 75 to 90%, less than generated sound.
 """
 import numpy as np
 
@@ -54,10 +55,10 @@ def measure(audio: np.ndarray, sr: int, notes: list[dict], cents: float = 0.0) -
 def verdict(m: dict) -> dict:
     """The report for the player: a number from 0 to 100, a headline, one sentence and the reasons."""
     e, snr = m["explained"], m["snr"]
-    trust = float(np.interp(e, [0, 0.1, 0.35, 0.6, 0.8, 0.9], [3, 15, 50, 70, 86, 98]))
+    trust = float(np.interp(e, [0, 0.1, 0.35, 0.6, 0.74, 0.85], [3, 15, 50, 70, 88, 98]))
     if snr < 24:
         trust -= min(25, (24 - snr) * 1.5)
-    trust -= 10 * (m["clip"] > 0.002) + 40 * max(0, m["short"] - 0.3)
+    trust -= 10 * (m["clip"] > 0.002)
     if m["density"] < 0.15:
         trust = min(trust, 20)
     trust = int(round(max(1, min(99, trust))))
@@ -65,9 +66,9 @@ def verdict(m: dict) -> dict:
     say = lambda kind, text: points.append({"kind": kind, "text": text})
     if m["density"] < 0.15 or e < 0.12:
         say("bad", "Hardly any piano was found. Is there really a piano in this recording?")
-    elif e >= 0.86:
+    elif e >= 0.74:
         say("good", "Almost everything you hear is piano.")
-    elif e >= 0.7:
+    elif e >= 0.6:
         say("warn", "Mostly piano, with a little of something else: other instruments, a voice, or a lot of echo.")
     else:
         say("bad", "Besides the piano there is a lot of other sound, for example singing, strings or drums. Some of it may have turned into wrong notes. A version for piano alone works better.")
@@ -83,7 +84,7 @@ def verdict(m: dict) -> dict:
         say("warn", "The recording is distorted because it was too loud. A quieter copy works better.")
     if m["density"] > 14:
         say("warn", "Very many notes at once. Fast runs and full chords are the most likely places for mistakes.")
-    if m["short"] > 0.3:
+    if m["short"] > 0.3 and e < 0.5:  # in fast pieces short notes are normal
         say("warn", "Many notes are extremely short, which is a typical sign of wrong notes.")
     sound = "Very clear recording" if trust >= 88 else "Fairly clear recording" if trust >= 60 else "Unclear recording" if trust >= 25 else "Hardly any piano"
     summary = ("The notes should be close to the original." if trust >= 88 else "Most notes should fit, but expect some mistakes." if trust >= 60

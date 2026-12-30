@@ -108,7 +108,7 @@ It writes down the piano it hears. It does not turn a pop song into a new piano 
 
 **Where the numbers come from:** synthetic recordings with known notes, and sheet music editions of classical pieces. Expect real recordings to do somewhat worse.
 
-The percentage in the report after a recording is something else: it says how much of the sound the found notes explain, not how many notes are right. In a check with mixed sounds, piano alone got 97 to 98, piano with loud strings or singing 57 to 86, and recordings without a piano at most 4.
+The percentage in the report after a recording is something else: it says how much of the sound the found notes explain, not how many notes are right. In a check, twelve real solo recordings got 89 to 98, generated piano with equally loud strings or singing 47 to 91, and sounds without a piano at most 11. So a high number is a good sign, but no proof.
 
 **Tested on:** Windows 11 with Chrome, an RTX 4070 SUPER and an Arturia KeyLab 61. An earlier version also ran on Linux without a graphics card. macOS is untested. Does it work for you, or not? Please [open an issue](https://github.com/robinkarner/everything_open_piano/issues).
 
